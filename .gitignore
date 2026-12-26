@@ -1,0 +1,17 @@
+venv/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# 데이터·생성물·가중치 (AI Hub 데이터는 재배포하지 않는다)
+/data/
+/outputs/
+/runs/
+/reports/
+/checkpoints/
+*.pt
+*.pth
+*.onnx
+*.png
+*.jpg

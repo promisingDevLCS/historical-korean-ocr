@@ -1,0 +1,13 @@
+# 로컬 데이터 경로. AI Hub 'OCR 데이터(옛한글)'를 내려받아 압축을 푼 위치로 바꾼다.
+# 데이터는 저장소에 포함하지 않는다.
+paths:
+  raw_images: "data/raw/images"
+  raw_labels: "data/raw/labels"
+  rename_map: null          # 이미지 파일 이름을 바꿨다면 매핑 CSV 경로
+
+  # 1단계(글자 탐지 + CNN) 모델을 다시 평가할 때만 필요하다
+  baseline_cnn: "checkpoints/stage1/cnn/best_model.pt"
+  baseline_label_meta: "checkpoints/stage1/meta"
+  baseline_yolo: "checkpoints/stage1/yolo/best.pt"
+
+  outputs: "outputs"

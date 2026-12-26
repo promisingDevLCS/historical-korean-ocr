@@ -1,0 +1,91 @@
+# =============================================================
+# 공통 설정 — 모든 환경(로컬/서버)에 같게 적용되는 값
+# 경로는 paths_local.yaml 에서 덮어쓴다.
+# 값의 출처: 1단계 프로젝트 configs/*.yaml. 바꾼 값은 주석에 이유를 적는다.
+# =============================================================
+
+project:
+  seed: 42
+  device: auto          # auto → cuda / mps / cpu 순서로 선택
+
+data:
+  min_box_area: 16      # px^2 (4×4). 잡음 수준만 제외. 선행 값 100 은 저해상도 권의 실제 작은 글자까지 버려 16 으로 낮춤 (10-15)
+
+preprocess:
+  default_path: P0      # P0: 그레이+블러 / P1: +CLAHE / P2: +Sauvola+형태학
+  gaussian_ksize: 3
+  clahe:
+    clip_limit: 2.0
+    tile_grid: 8
+  sauvola:
+    window_size: 25
+    k: 0.2
+  morph_kernel: 2
+  deskew:
+    enabled: false      # 켜면 라벨 BBox 도 같은 행렬로 변환해야 한다 (geometry.transform_boxes)
+    max_angle: 10
+  stats:                # RQ3 통계량 계산 설정 (결과 보고 시 함께 기록)
+    downscale: 0.25
+    entropy_radius: 5   # 창 (2r+1)×(2r+1) = 11×11 정사각
+    entropy_bins: 32    # 밝기 양자화 구간 수 (paths.local_entropy 설명 참고)
+
+detector:
+  # 학습 장비: 학습 서버 RTX 4070 Ti (12GB). batch 는 imgsz 에 따라 바꾼다 (batch_by_imgsz).
+  # 아래 값은 출발점(추정)이며, 처음 한 번은 batch: -1 (ultralytics AutoBatch, GPU 메모리의 약 60%)로
+  # 돌려 실제로 고른 값을 확인한 뒤 고정한다. 고정한 값은 실험 기록(args.yaml)에 남는다.
+  batch_by_imgsz: {640: 32, 1280: 8}
+  imgsz_ablation: [640, 1280]   # 저해상도 작품의 실효 글자·라인 폭 7~10px → 1280 비교 필수
+  char:                 # 기준선: 글자 단위 탐지
+    weights: yolov8n.pt
+    imgsz: 640
+    epochs: 20
+    batch: 32           # 4070 Ti 12GB, imgsz 640 기준 (1280 이면 8)
+    lr0: 0.01           # 10-15 val 비교(line, train 20%, 3 epoch, batch 32): 0.01 → mAP50-95 0.537 vs 0.001 → 0.496. 글자·라인 공통
+    optimizer: SGD
+    patience: 20
+    conf: 0.3
+    iou: 0.45
+    max_det: 1500       # 학습 중 검증에도 적용. split-v1 쪽당 글자 최대 1,250 (1,000 초과 38쪽, test 4쪽) → 1,000 이면 잘림
+  line:                 # RQ1: 라인 단위 탐지 — 초기값은 글자와 같게 두고 실험으로 조정
+    weights: yolov8n.pt
+    imgsz: 640
+    epochs: 20
+    batch: 32           # 4070 Ti 12GB, imgsz 640 기준 (1280 이면 8)
+    lr0: 0.01           # 10-15 val 비교(line, train 20%, 3 epoch, batch 32): 0.01 → mAP50-95 0.537 vs 0.001 → 0.496. 글자·라인 공통
+    optimizer: SGD
+    patience: 20
+    conf: 0.3
+    iou: 0.45
+    max_det: 300        # split-v1 쪽당 라인 최대 150 (99% 44)
+
+recognizer:
+  input_size: 64
+  in_channels: 1
+  dropout: 0.3
+  min_count: 50         # 학습 분할 기준 등장 50회 미만 → <UNK> (선행 실제 사용값)
+  norm_mean: 0.5
+  norm_std: 0.5
+
+# -------------------------------------------------------------
+# 데이터 분할 (scripts/make_split.py) — 근거: reports/ 학습 서버 전체 데이터 점검 (2026-10-13)
+# -------------------------------------------------------------
+split:
+  seed: 42
+  ratios: [0.70, 0.15, 0.15]       # train / val / test, 쪽 수 기준 목표 비율 (작품 단위로 배정)
+  unit: work                       # 같은 작품의 여러 권은 같은 분할에 둔다 (필체 공유 → 누수 방지)
+  # 구조적 제외: col 이 물리적 텍스트 라인이 아니어서 라벨 자체가 RQ1 에 맞지 않는 경우
+  exclude_volume_patterns: ["신문"]   # 기사 블록이 여러 개인 신문 레이아웃 (174/175쪽 규약 위반)
+  exclude_volumes: ["언해대학장구"]    # 105/144쪽 규약 위반, 권 전체가 특수 배치
+  # 라벨 불완전 작품: 선행 YOLO 테스트 크롭 중 GT 미매칭 비율(작품 단위, 크롭 가중)이 0.2 이상이고
+  # 표본 5쪽 이상인 작품. 포함 작품 중앙값의 약 6배, 다음 작품(0.157)과의 간격이 커서 경계가 뚜렷하다.
+  # col_fill 은 라벨된 글자의 세로 범위 안만 보므로, 범위 밖·라벨 없는 열의 한자를 놓친다.
+  # 근거: reports/diag/prev_unk_works.csv (2026-10-15), 육안 확인: render_samples --works
+  exclude_works_label_incomplete: ["자전석요", "주해어록총람", "논어언해"]
+  toh_max_chars_per_col: 2         # 권별 col 당 글자 수 중앙값 ≤ 2 → 순수 현토 (토만 라벨)
+  rho_max: -0.8                    # 쪽별 읽기 순서 규약 (스피어만 ρ) 위반 쪽 제외
+  # 라벨 피복률(col 세로 채움 비율) — 제외가 아니라 분석 계층
+  coverage_min: 0.6                # 분할에 포함하는 최소값 (이보다 낮은 권은 분할 밖)
+  coverage_tiers: [0.6, 0.7, 0.8]  # 민감도 분석용 평가 부분집합
+  coverage_main: 0.7               # 주 결과를 보고하는 부분집합
+  # 해상도 층화: imgsz 640 에서의 실효 글자 폭(px)이 이보다 작으면 저해상도 그룹
+  low_res_char_px: 12
